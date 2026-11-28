@@ -65,14 +65,15 @@ MonitorPage::MonitorPage(DeviceManager *deviceManager,
     // Own delayed demo RX timers so stop/configuration changes cancel them immediately.
     // 256 slots cover the current 3-device, 100 ms minimum-period, 5000 ms maximum-delay setup.
     m_demoRxDelayQueue = new DemoRxDelayQueue(256, this);
-    connect(m_demoRxDelayQueue, &DemoRxDelayQueue::frameReady, this,
-            [this](const QString &deviceId, const QByteArray &data, int delayMs) {
+    connect(m_demoRxDelayQueue, &DemoRxDelayQueue::frameReadyWithTiming, this,
+            [this](const QString &deviceId, const QByteArray &data,
+                   int configuredDelayMs, qint64 actualWaitMs) {
         if (!m_demoMode || !isDemoRuntimeDevice(deviceId)
             || m_demoDisconnectedDevices.contains(deviceId)) {
             return;
         }
         emit demoTrafficGenerated(deviceId, false, data.size());
-        processDataReceived(deviceId, data, delayMs);
+        processDataReceived(deviceId, data, configuredDelayMs, actualWaitMs);
     });
     connect(m_demoRxDelayQueue, &DemoRxDelayQueue::queueFull, this,
             [this](const QString &deviceId) {
@@ -339,7 +340,8 @@ void MonitorPage::onDataReceived(const QString &deviceId, const QByteArray &data
 
 void MonitorPage::processDataReceived(const QString &deviceId,
                                       const QByteArray &data,
-                                      int simulatedDelayMs)
+                                      int configuredDemoDelayMs,
+                                      qint64 actualTimerWaitMs)
 {
     DeviceMetrics &metrics = m_deviceMetrics[metricKey(deviceId)];
     const qint64 nowMs = monotonicNowMs();
@@ -367,9 +369,13 @@ void MonitorPage::processDataReceived(const QString &deviceId,
     ++metrics.rxCount;
 
     QString eventData = formatData(deviceId, data);
-    if (simulatedDelayMs > 0) {
-        eventData = QStringLiteral("[演示 RX 延迟 %1 ms] %2")
-            .arg(simulatedDelayMs).arg(eventData);
+    if (configuredDemoDelayMs > 0 && actualTimerWaitMs >= 0) {
+        eventData = QStringLiteral(
+            "[演示 RX 定时等待：配置 %1 ms，实际 %2 ms；非网络 RTT] %3")
+            .arg(configuredDemoDelayMs).arg(actualTimerWaitMs).arg(eventData);
+    } else if (configuredDemoDelayMs > 0) {
+        eventData = QStringLiteral("[演示 RX 延迟配置 %1 ms] %2")
+            .arg(configuredDemoDelayMs).arg(eventData);
     }
     appendEvent(deviceId, QStringLiteral("RX"), eventData);
     updateLiveStatistics();

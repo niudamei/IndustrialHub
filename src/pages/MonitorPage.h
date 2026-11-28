@@ -39,7 +39,8 @@ private slots:
     void onDataSent(const QString &deviceId, const QByteArray &data);
     void onDataReceived(const QString &deviceId, const QByteArray &data);
     void processDataReceived(const QString &deviceId, const QByteArray &data,
-                             int simulatedDelayMs = 0);
+                             int configuredDemoDelayMs = 0,
+                             qint64 actualTimerWaitMs = -1);
     void onCommunicationError(const QString &deviceId, const QString &message);
     void onPauseClicked();
     void exportEventsToCsv();

@@ -8,6 +8,7 @@ DemoRxDelayQueue::DemoRxDelayQueue(int capacity, QObject *parent)
     : QObject(parent),
       m_capacity(qMax(1, capacity))
 {
+    m_monotonicClock.start();
 }
 
 DemoRxDelayQueue::~DemoRxDelayQueue()
@@ -30,7 +31,8 @@ bool DemoRxDelayQueue::schedule(const QString &deviceId,
 
     auto *timer = new QTimer(this);
     timer->setSingleShot(true);
-    m_pending.insert(timer, PendingFrame{deviceId, data, delayMs});
+    m_pending.insert(timer, PendingFrame{
+        deviceId, data, delayMs, m_monotonicClock.elapsed()});
     m_peakPendingCount = qMax(m_peakPendingCount, m_pending.size());
 
     connect(timer, &QTimer::timeout, this, [this, timer]() {
@@ -41,9 +43,13 @@ bool DemoRxDelayQueue::schedule(const QString &deviceId,
         }
 
         const PendingFrame frame = it.value();
+        const qint64 actualWaitMs = qMax<qint64>(
+            0, m_monotonicClock.elapsed() - frame.scheduledAtMs);
         m_pending.erase(it);
         ++m_deliveredCount;
         timer->deleteLater();
+        emit frameReadyWithTiming(
+            frame.deviceId, frame.data, frame.delayMs, actualWaitMs);
         emit frameReady(frame.deviceId, frame.data, frame.delayMs);
     });
 

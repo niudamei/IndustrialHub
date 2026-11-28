@@ -2,6 +2,7 @@
 #define DEMORXDELAYQUEUE_H
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -29,6 +30,9 @@ public:
 
 signals:
     void frameReady(const QString &deviceId, const QByteArray &data, int delayMs);
+    // actualWaitMs measures this queue's monotonic timer wait, not network latency or RTT.
+    void frameReadyWithTiming(const QString &deviceId, const QByteArray &data,
+                              int configuredDelayMs, qint64 actualWaitMs);
     void queueFull(const QString &deviceId);
 
 private:
@@ -37,9 +41,11 @@ private:
         QString deviceId;
         QByteArray data;
         int delayMs = 0;
+        qint64 scheduledAtMs = 0;
     };
 
     QHash<QTimer *, PendingFrame> m_pending;
+    QElapsedTimer m_monotonicClock;
     int m_capacity = 256;
     int m_peakPendingCount = 0;
     quint64 m_deliveredCount = 0;

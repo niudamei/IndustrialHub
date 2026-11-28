@@ -59,10 +59,18 @@ int main(int argc, char *argv[])
     QVector<QString> deliveredIds;
     QVector<QByteArray> deliveredPayloads;
     QVector<int> deliveredDelays;
+    QVector<int> measuredConfiguredDelays;
+    QVector<qint64> deliveredActualWaits;
     QEventLoop deliveryLoop;
     QTimer deliveryDeadline;
     deliveryDeadline.setSingleShot(true);
 
+    QObject::connect(&queue, &DemoRxDelayQueue::frameReadyWithTiming, &deliveryLoop,
+                     [&](const QString &, const QByteArray &, int configuredDelayMs,
+                         qint64 actualWaitMs) {
+        measuredConfiguredDelays.append(configuredDelayMs);
+        deliveredActualWaits.append(actualWaitMs);
+    });
     QObject::connect(&queue, &DemoRxDelayQueue::frameReady, &deliveryLoop,
                      [&](const QString &deviceId, const QByteArray &data, int delayMs) {
         deliveredIds.append(deviceId);
@@ -90,6 +98,11 @@ int main(int argc, char *argv[])
           "delivered frame retains its payload");
     CHECK(deliveredDelays.first() == 20,
           "delivered frame retains the configured delay");
+    CHECK(measuredConfiguredDelays.size() == 1
+              && measuredConfiguredDelays.first() == 20,
+          "measured delivery reports the original configured delay");
+    CHECK(deliveredActualWaits.size() == 1 && deliveredActualWaits.first() > 0,
+          "measured delivery reports a positive monotonic timer wait");
     CHECK(queue.pendingCount() == 0, "delivered timer is removed from pending queue");
     CHECK(queue.deliveredCount() == 1, "delivered counter increments exactly once");
     CHECK(queue.peakPendingCount() == 2, "high-water mark is retained after draining");
