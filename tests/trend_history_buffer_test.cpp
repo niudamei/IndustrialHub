@@ -3,9 +3,9 @@
 #include <QCoreApplication>
 #include <QDebug>
 
-#define CHECK(condition) do { \
-    if (!(condition)) { \
-        qCritical() << "CHECK failed:" << #condition << "at line" << __LINE__; \
+#define CHECK(...) do { \
+    if (!(__VA_ARGS__)) { \
+        qCritical() << "CHECK failed:" << #__VA_ARGS__ << "at line" << __LINE__; \
         return 1; \
     } \
 } while (false)
