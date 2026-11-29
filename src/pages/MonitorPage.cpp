@@ -107,7 +107,7 @@ MonitorPage::MonitorPage(DeviceManager *deviceManager,
     ui->eventTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->eventTable->setAlternatingRowColors(true);
 
-    ui->metricsTable->setColumnCount(19);
+    ui->metricsTable->setColumnCount(23);
     ui->metricsTable->setHorizontalHeaderLabels({
         QStringLiteral("设备名称 / 编号"), QStringLiteral("通信类型"),
         QStringLiteral("数据来源"), QStringLiteral("连接状态"), QStringLiteral("接收状态"),
@@ -116,12 +116,24 @@ MonitorPage::MonitorPage(DeviceManager *deviceManager,
         QStringLiteral("最大间隔"), QStringLiteral("帧间隔抖动 σ"),
         QStringLiteral("本次连接在线率"), QStringLiteral("TX帧数"),
         QStringLiteral("RX帧数"), QStringLiteral("接收帧率 FPS"),
-        QStringLiteral("超时次数"), QStringLiteral("恢复次数"), QStringLiteral("错误数")
+        QStringLiteral("超时次数"), QStringLiteral("恢复次数"), QStringLiteral("错误数"),
+        QStringLiteral("演示 RX 配置延迟"),
+        QStringLiteral("演示实际等待均值"),
+        QStringLiteral("演示实际等待最大"),
+        QStringLiteral("演示等待抖动 σ")
     });
     ui->metricsTable->horizontalHeaderItem(11)->setToolTip(
         QStringLiteral("连续接收帧间隔的样本标准差，单位 ms；样本不足两个间隔时显示 --。"));
     ui->metricsTable->horizontalHeaderItem(12)->setToolTip(
         QStringLiteral("本次连接期间，接收活动未超过超时阈值的时间占比；首次连接尚未收到数据时为 0%。"));
+    ui->metricsTable->horizontalHeaderItem(19)->setToolTip(
+        QStringLiteral("该设备最近一组有效演示 RX 定时等待样本所使用的配置值；真实设备不适用。"));
+    ui->metricsTable->horizontalHeaderItem(20)->setToolTip(
+        QStringLiteral("当前配置值下，进入演示延迟队列到 QTimer 触发的实际平均等待时间；不是网络延迟或 RTT。"));
+    ui->metricsTable->horizontalHeaderItem(21)->setToolTip(
+        QStringLiteral("当前配置值下观测到的最大实际定时等待时间；不是网络延迟或 RTT。"));
+    ui->metricsTable->horizontalHeaderItem(22)->setToolTip(
+        QStringLiteral("当前配置值下实际定时等待样本的标准差；样本不足两个时显示 --，不代表网络抖动。"));
     ui->metricsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     ui->metricsTable->horizontalHeader()->setStretchLastSection(true);
     ui->metricsTable->verticalHeader()->setVisible(false);
@@ -366,6 +378,8 @@ void MonitorPage::processDataReceived(const QString &deviceId,
     metrics.lastReceiveTime = QDateTime::currentDateTime();
     if (metrics.connected)
         metrics.availability.setOnline(true, nowMs);
+    if (isDemoRuntimeDevice(deviceId))
+        metrics.demoTimerWait.add(configuredDemoDelayMs, actualTimerWaitMs);
     ++metrics.rxCount;
 
     QString eventData = formatData(deviceId, data);
@@ -870,6 +884,23 @@ void MonitorPage::refreshMetricsTable()
         const QString onlineRate = metrics.availability.hasObservation()
             ? QStringLiteral("%1%").arg(metrics.availability.ratePercent(nowMs), 0, 'f', 1)
             : QStringLiteral("--");
+        const bool hasDemoWaitSamples =
+            isDemoRuntimeDevice(key) && metrics.demoTimerWait.sampleCount() > 0;
+        const QString configuredDemoDelay = hasDemoWaitSamples
+            ? QStringLiteral("%1 ms").arg(metrics.demoTimerWait.configuredDelayMs())
+            : QStringLiteral("--");
+        const QString averageDemoWait = hasDemoWaitSamples
+            ? QStringLiteral("%1 ms").arg(
+                  metrics.demoTimerWait.meanActualWaitMs(), 0, 'f', 1)
+            : QStringLiteral("--");
+        const QString maximumDemoWait = hasDemoWaitSamples
+            ? intervalText(metrics.demoTimerWait.maxActualWaitMs())
+            : QStringLiteral("--");
+        const QString demoWaitJitter = hasDemoWaitSamples
+                && metrics.demoTimerWait.hasJitter()
+            ? QStringLiteral("%1 ms").arg(
+                  metrics.demoTimerWait.jitterMs(), 0, 'f', 1)
+            : QStringLiteral("--");
 
         const QStringList values = {
             metrics.deviceName.isEmpty() ? key : QStringLiteral("%1 (%2)").arg(metrics.deviceName, key),
@@ -891,7 +922,11 @@ void MonitorPage::refreshMetricsTable()
             QStringLiteral("%1").arg(receiveRate(metrics, nowMs), 0, 'f', 1),
             QString::number(metrics.timeoutCount),
             QString::number(metrics.recoveryCount),
-            QString::number(metrics.errorCount)
+            QString::number(metrics.errorCount),
+            configuredDemoDelay,
+            averageDemoWait,
+            maximumDemoWait,
+            demoWaitJitter
         };
 
         for (int column = 0; column < values.size(); ++column) {

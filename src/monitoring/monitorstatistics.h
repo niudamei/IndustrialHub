@@ -43,16 +43,19 @@ inline int countMonotonicRecent(const QQueue<qint64> &timestamps,
     return count;
 }
 
-class IntervalJitter
+// Welford accumulator for non-negative millisecond samples.
+class RunningSampleStatistics
 {
 public:
-    void add(std::int64_t intervalMs) noexcept
+    void add(std::int64_t sampleMs) noexcept
     {
-        if (intervalMs < 0)
+        if (sampleMs < 0)
             return;
 
         ++m_sampleCount;
-        const double value = static_cast<double>(intervalMs);
+        m_maxMs = m_sampleCount == 1
+            ? sampleMs : std::max(m_maxMs, sampleMs);
+        const double value = static_cast<double>(sampleMs);
         const double delta = value - m_meanMs;
         m_meanMs += delta / static_cast<double>(m_sampleCount);
         const double deltaAfterUpdate = value - m_meanMs;
@@ -64,6 +67,7 @@ public:
         m_sampleCount = 0;
         m_meanMs = 0.0;
         m_squaredDeltaSum = 0.0;
+        m_maxMs = -1;
     }
 
     std::uint64_t sampleCount() const noexcept
@@ -76,12 +80,16 @@ public:
         return m_meanMs;
     }
 
+    std::int64_t maxMs() const noexcept
+    {
+        return m_maxMs;
+    }
+
     bool hasStandardDeviation() const noexcept
     {
         return m_sampleCount >= 2;
     }
 
-    // Sample standard deviation of inter-frame intervals, in milliseconds.
     double standardDeviationMs() const noexcept
     {
         if (!hasStandardDeviation())
@@ -96,6 +104,64 @@ private:
     std::uint64_t m_sampleCount = 0;
     double m_meanMs = 0.0;
     double m_squaredDeltaSum = 0.0;
+    std::int64_t m_maxMs = -1;
+};
+
+// Inter-frame interval statistics use the same bounded-state accumulator.
+class IntervalJitter : public RunningSampleStatistics
+{
+};
+
+// Tracks timer waits only for one configured delay at a time. A configuration
+// change starts a fresh sample set so its standard deviation is meaningful.
+class DemoTimerWaitStatistics
+{
+public:
+    void add(int configuredDelayMs, std::int64_t actualWaitMs) noexcept
+    {
+        if (configuredDelayMs <= 0 || actualWaitMs < 0)
+            return;
+
+        if (configuredDelayMs != m_configuredDelayMs) {
+            m_configuredDelayMs = configuredDelayMs;
+            m_actualWaits.reset();
+        }
+        m_actualWaits.add(actualWaitMs);
+    }
+
+    int configuredDelayMs() const noexcept
+    {
+        return m_actualWaits.sampleCount() > 0 ? m_configuredDelayMs : 0;
+    }
+
+    std::uint64_t sampleCount() const noexcept
+    {
+        return m_actualWaits.sampleCount();
+    }
+
+    double meanActualWaitMs() const noexcept
+    {
+        return m_actualWaits.meanMs();
+    }
+
+    std::int64_t maxActualWaitMs() const noexcept
+    {
+        return m_actualWaits.maxMs();
+    }
+
+    bool hasJitter() const noexcept
+    {
+        return m_actualWaits.hasStandardDeviation();
+    }
+
+    double jitterMs() const noexcept
+    {
+        return m_actualWaits.standardDeviationMs();
+    }
+
+private:
+    int m_configuredDelayMs = 0;
+    RunningSampleStatistics m_actualWaits;
 };
 
 class OnlineAvailability

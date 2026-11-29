@@ -72,6 +72,7 @@ private:
         quint64 recoveryCount = 0;
         qint64 lastIntervalMs = -1;
         MonitorStatistics::IntervalJitter intervalJitter;
+        MonitorStatistics::DemoTimerWaitStatistics demoTimerWait;
         MonitorStatistics::OnlineAvailability availability;
         qint64 minIntervalMs = -1;
         qint64 maxIntervalMs = 0;

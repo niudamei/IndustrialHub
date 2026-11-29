@@ -33,6 +33,30 @@ int main()
     jitter.add(-1);
     CHECK(jitter.sampleCount() == 3, "negative intervals are ignored");
 
+    MonitorStatistics::DemoTimerWaitStatistics demoWait;
+    CHECK(demoWait.sampleCount() == 0,
+          "demo timer wait statistics start without samples");
+    demoWait.add(750, 760);
+    demoWait.add(750, 770);
+    demoWait.add(750, 750);
+    CHECK(demoWait.configuredDelayMs() == 750 && demoWait.sampleCount() == 3,
+          "demo timer wait samples retain their configured delay");
+    CHECK(near(demoWait.meanActualWaitMs(), 760.0),
+          "demo timer wait mean uses actual monotonic waits");
+    CHECK(demoWait.maxActualWaitMs() == 770,
+          "demo timer wait maximum is tracked");
+    CHECK(demoWait.hasJitter() && near(demoWait.jitterMs(), 10.0),
+          "demo timer wait standard deviation is calculated for one configuration");
+    demoWait.add(500, 510);
+    CHECK(demoWait.configuredDelayMs() == 500 && demoWait.sampleCount() == 1,
+          "changing configured delay resets the previous sample set");
+    CHECK(!demoWait.hasJitter(),
+          "one sample after a configuration change has no standard deviation");
+    demoWait.add(0, 100);
+    demoWait.add(500, -1);
+    CHECK(demoWait.sampleCount() == 1,
+          "invalid configuration and missing timer measurements are ignored");
+
     jitter.reset();
     CHECK(jitter.sampleCount() == 0, "reset clears interval samples");
     jitter.add(1000000001LL);
