@@ -75,21 +75,55 @@ int main()
           "normal mode never drops RX frames");
 
     DemoFaultPolicy::InjectedDropCounters injectedDrops;
-    injectedDrops.record(QStringLiteral("DEMO-CAN-001"));
-    injectedDrops.record(QStringLiteral(" demo-can-001 "));
-    injectedDrops.record(QStringLiteral("DEMO-CANFD-002"));
-    injectedDrops.record(QStringLiteral("DEV001"));
-    injectedDrops.record(QStringLiteral("DEMO-CAN-999"));
+    CHECK(!injectedDrops.hasOpportunitiesFor(QStringLiteral("DEMO-CAN-001"))
+              && injectedDrops.ratePercentFor(QStringLiteral("DEMO-CAN-001")) == 0.0,
+          "drop rate is undefined until an eligible demo RX candidate exists");
+
+    for (quint64 frameCount = 1; frameCount <= 6; ++frameCount) {
+        const bool dropped = DemoFaultPolicy::shouldDropRx(
+            Mode::Drop, QString(), QStringLiteral("DEMO-CAN-001"), frameCount, 3);
+        injectedDrops.recordOpportunity(QStringLiteral("DEMO-CAN-001"), dropped);
+    }
     CHECK(injectedDrops.countFor(QStringLiteral("DEMO-CAN-001")) == 2,
-          "injected drops are counted per demo device, case-insensitively");
-    CHECK(injectedDrops.countFor(QStringLiteral("DEMO-CANFD-002")) == 1,
-          "CAN-FD injected drops remain separate from CAN");
-    CHECK(injectedDrops.countFor(QStringLiteral("DEMO-TCP-003")) == 0,
-          "devices without injected drops retain a zero count");
-    CHECK(injectedDrops.total() == 3,
-          "only the three reserved demo-device drops contribute to the total");
-    CHECK(injectedDrops.countFor(QStringLiteral("DEV001")) == 0,
-          "real driver device IDs cannot enter demo drop statistics");
+          "every-third-frame injection records two drops from six eligible CAN candidates");
+    CHECK(injectedDrops.eligibleCountFor(QStringLiteral("DEMO-CAN-001")) == 6,
+          "CAN denominator includes every candidate subject to the active drop policy");
+    CHECK(injectedDrops.ratePercentFor(QStringLiteral("DEMO-CAN-001")) > 33.3
+              && injectedDrops.ratePercentFor(QStringLiteral("DEMO-CAN-001")) < 33.4,
+          "CAN injected drop rate is calculated from eligible candidates");
+
+    for (quint64 frameCount = 1; frameCount <= 4; ++frameCount) {
+        const bool dropped = DemoFaultPolicy::shouldDropRx(
+            Mode::Drop, QStringLiteral("DEMO-CANFD-002"),
+            QStringLiteral("DEMO-CANFD-002"), frameCount, 2);
+        injectedDrops.recordOpportunity(QStringLiteral("DEMO-CANFD-002"), dropped);
+    }
+    CHECK(injectedDrops.countFor(QStringLiteral("DEMO-CANFD-002")) == 2,
+          "CAN-FD injected drops remain independent from CAN");
+    CHECK(injectedDrops.eligibleCountFor(QStringLiteral("DEMO-CANFD-002")) == 4,
+          "CAN-FD counts only frames subject to its selected drop policy");
+    CHECK(injectedDrops.ratePercentFor(QStringLiteral("DEMO-CANFD-002")) == 50.0,
+          "CAN-FD injected drop rate uses its own denominator");
+
+    injectedDrops.record(QStringLiteral("DEMO-TCP-003"));
+    CHECK(injectedDrops.countFor(QStringLiteral("DEMO-TCP-003")) == 1
+              && injectedDrops.eligibleCountFor(QStringLiteral("DEMO-TCP-003")) == 1,
+          "compatibility record helper counts one deliberate drop opportunity");
+    CHECK(injectedDrops.ratePercentFor(QStringLiteral("DEMO-TCP-003")) == 100.0,
+          "a single injected drop among one eligible TCP candidate is 100 percent");
+
+    injectedDrops.recordOpportunity(QStringLiteral("DEV001"), true);
+    injectedDrops.recordOpportunity(QStringLiteral("DEMO-CAN-999"), false);
+    CHECK(injectedDrops.countFor(QStringLiteral("DEV001")) == 0
+              && injectedDrops.eligibleCountFor(QStringLiteral("DEV001")) == 0,
+          "real driver IDs cannot enter demo drop-rate statistics");
+    CHECK(injectedDrops.total() == 5 && injectedDrops.eligibleTotal() == 11,
+          "aggregate counts include only valid candidates and injected drops");
+    CHECK(injectedDrops.totalRatePercent() > 45.4
+              && injectedDrops.totalRatePercent() < 45.5,
+          "aggregate injected drop rate uses the aggregate eligible denominator");
+    CHECK(!injectedDrops.hasOpportunitiesFor(QStringLiteral("DEMO-CAN-999")),
+          "unknown demo-like IDs do not create eligible RX candidates");
 
     CHECK(DemoFaultPolicy::rxDelayMs(Mode::Delay, QString(),
                                       QStringLiteral("DEMO-CANFD-002"), 750) == 750,
