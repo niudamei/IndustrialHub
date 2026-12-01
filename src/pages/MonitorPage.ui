@@ -130,8 +130,8 @@
       </item>
       <item>
        <widget class="QLabel" name="demoInjectedDropStatsLabel">
-        <property name="text"><string>演示故障注入丢帧（独立统计，不计入驱动错误）：CAN 0 · CAN-FD 0 · TCP 0 · 合计 0</string></property>
-        <property name="toolTip"><string>仅统计故障注入策略主动跳过的演示 RX 帧；不包含延迟队列容量溢出、取消帧或真实通信错误和丢包。计数仅在当前监控页面生命周期内累计，不写入设备数据库或真实通信诊断。</string></property>
+        <property name="text"><string>演示 RX 注入丢帧率（丢弃/候选帧）：CAN -- · CAN-FD -- · TCP -- · 合计 --</string></property>
+        <property name="toolTip"><string>显示格式为主动注入丢帧数/符合当前丢帧策略的演示 RX 候选帧数（百分比）。分母只统计模拟器处于“丢帧”模式且该设备被当前目标选中时生成的 RX 候选帧；断线期间、未选中设备和其他故障模式不计入。延迟队列溢出、取消帧及真实通信错误不计入。统计仅在当前监控页面生命周期内累计，不代表真实网络丢包率，也不会写入设备数据库或真实通信诊断。</string></property>
        </widget>
       </item>
      </layout>
