@@ -649,9 +649,10 @@ void MonitorPage::generateDemoTraffic()
             && DemoFaultPolicy::appliesToDevice(faultTarget, id)) {
             quint64 &frameCount = m_demoFrameCounters[id];
             ++frameCount;
-            if (DemoFaultPolicy::shouldDropRx(
-                    faultMode, faultTarget, id, frameCount, m_demoDropEvery)) {
-                m_demoInjectedDropCounters.record(id);
+            const bool injectedDrop = DemoFaultPolicy::shouldDropRx(
+                faultMode, faultTarget, id, frameCount, m_demoDropEvery);
+            m_demoInjectedDropCounters.recordOpportunity(id, injectedDrop);
+            if (injectedDrop) {
                 appendEvent(id, QStringLiteral("状态"),
                             QStringLiteral("故障注入：本周期演示 RX 帧已丢弃（该设备累计 %1 帧）")
                                 .arg(static_cast<qulonglong>(
@@ -844,15 +845,30 @@ void MonitorPage::updateLiveStatistics()
                 .arg(static_cast<qulonglong>(m_demoRxDelayQueue->cancelledCount()))
                 .arg(static_cast<qulonglong>(m_demoRxDelayQueue->queueFullCount())));
     }
+    const auto formatDemoDropRate = [](quint64 dropped, quint64 eligible) {
+        if (eligible == 0)
+            return QStringLiteral("--");
+        const double rate = 100.0 * static_cast<double>(dropped)
+            / static_cast<double>(eligible);
+        return QStringLiteral("%1/%2 (%3%)")
+            .arg(static_cast<qulonglong>(dropped))
+            .arg(static_cast<qulonglong>(eligible))
+            .arg(rate, 0, 'f', 1);
+    };
     ui->demoInjectedDropStatsLabel->setText(
-        QStringLiteral("演示故障注入丢帧（独立统计，不计入驱动错误）：CAN %1 · CAN-FD %2 · TCP %3 · 合计 %4")
-            .arg(static_cast<qulonglong>(
-                m_demoInjectedDropCounters.countFor(QStringLiteral("DEMO-CAN-001"))))
-            .arg(static_cast<qulonglong>(
-                m_demoInjectedDropCounters.countFor(QStringLiteral("DEMO-CANFD-002"))))
-            .arg(static_cast<qulonglong>(
-                m_demoInjectedDropCounters.countFor(QStringLiteral("DEMO-TCP-003"))))
-            .arg(static_cast<qulonglong>(m_demoInjectedDropCounters.total())));
+        QStringLiteral("演示 RX 注入丢帧率（丢弃/候选帧）：CAN %1 · CAN-FD %2 · TCP %3 · 合计 %4")
+            .arg(formatDemoDropRate(
+                m_demoInjectedDropCounters.countFor(QStringLiteral("DEMO-CAN-001")),
+                m_demoInjectedDropCounters.eligibleCountFor(QStringLiteral("DEMO-CAN-001"))))
+            .arg(formatDemoDropRate(
+                m_demoInjectedDropCounters.countFor(QStringLiteral("DEMO-CANFD-002")),
+                m_demoInjectedDropCounters.eligibleCountFor(QStringLiteral("DEMO-CANFD-002"))))
+            .arg(formatDemoDropRate(
+                m_demoInjectedDropCounters.countFor(QStringLiteral("DEMO-TCP-003")),
+                m_demoInjectedDropCounters.eligibleCountFor(QStringLiteral("DEMO-TCP-003"))))
+            .arg(formatDemoDropRate(
+                m_demoInjectedDropCounters.total(),
+                m_demoInjectedDropCounters.eligibleTotal())));
     ui->monitorStateLabel->setText(m_paused
         ? QStringLiteral("事件记录已暂停（统计继续）")
         : QStringLiteral("实时统计中"));
