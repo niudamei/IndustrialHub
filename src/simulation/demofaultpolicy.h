@@ -103,15 +103,26 @@ inline int rxDelayMs(Mode mode,
 class InjectedDropCounters
 {
 public:
-    // Counts only deliberate RX drops performed by the demo fault policy.
-    // Real driver traffic and delayed-queue capacity rejections are excluded.
-    void record(const QString &deviceId)
+    // Record one RX candidate frame that was subject to the selected demo drop policy.
+    // Real devices and frames outside the active Drop target are rejected by the caller.
+    void recordOpportunity(const QString &deviceId, bool injectedDrop)
     {
         if (!isDemoDeviceId(deviceId))
             return;
 
-        ++m_perDevice[deviceId.trimmed().toCaseFolded()];
-        ++m_total;
+        const QString key = deviceId.trimmed().toCaseFolded();
+        ++m_eligiblePerDevice[key];
+        ++m_eligibleTotal;
+        if (injectedDrop) {
+            ++m_droppedPerDevice[key];
+            ++m_droppedTotal;
+        }
+    }
+
+    // Compatibility helper: one recorded drop is also one eligible candidate frame.
+    void record(const QString &deviceId)
+    {
+        recordOpportunity(deviceId, true);
     }
 
     quint64 countFor(const QString &deviceId) const
@@ -119,17 +130,56 @@ public:
         if (!isDemoDeviceId(deviceId))
             return 0;
 
-        return m_perDevice.value(deviceId.trimmed().toCaseFolded(), 0);
+        return m_droppedPerDevice.value(deviceId.trimmed().toCaseFolded(), 0);
+    }
+
+    quint64 eligibleCountFor(const QString &deviceId) const
+    {
+        if (!isDemoDeviceId(deviceId))
+            return 0;
+
+        return m_eligiblePerDevice.value(deviceId.trimmed().toCaseFolded(), 0);
+    }
+
+    bool hasOpportunitiesFor(const QString &deviceId) const
+    {
+        return eligibleCountFor(deviceId) > 0;
+    }
+
+    double ratePercentFor(const QString &deviceId) const noexcept
+    {
+        const quint64 eligible = eligibleCountFor(deviceId);
+        if (eligible == 0)
+            return 0.0;
+
+        return 100.0 * static_cast<double>(countFor(deviceId))
+            / static_cast<double>(eligible);
     }
 
     quint64 total() const noexcept
     {
-        return m_total;
+        return m_droppedTotal;
+    }
+
+    quint64 eligibleTotal() const noexcept
+    {
+        return m_eligibleTotal;
+    }
+
+    double totalRatePercent() const noexcept
+    {
+        if (m_eligibleTotal == 0)
+            return 0.0;
+
+        return 100.0 * static_cast<double>(m_droppedTotal)
+            / static_cast<double>(m_eligibleTotal);
     }
 
 private:
-    QHash<QString, quint64> m_perDevice;
-    quint64 m_total = 0;
+    QHash<QString, quint64> m_droppedPerDevice;
+    QHash<QString, quint64> m_eligiblePerDevice;
+    quint64 m_droppedTotal = 0;
+    quint64 m_eligibleTotal = 0;
 };
 
 } // namespace DemoFaultPolicy
